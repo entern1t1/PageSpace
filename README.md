@@ -3,7 +3,7 @@
 最初是给 Xperia XZ1 做的阅读器。重点是小屏幕上的横向翻页、清爽的排版，以及自己的云端书库，不带在线书城。
 
 - Android 8.0 及以上
-- [下载 0.12.8 APK](https://github.com/entern1t1/PageSpace/releases/tag/v0.12.8)
+- [下载 0.12.9 APK](https://github.com/entern1t1/PageSpace/releases/tag/v0.12.9)
 - EPUB / PDF，支持本地和 WebDAV
 
 ## WebDAV 登录保存（0.12.7）
@@ -20,6 +20,15 @@
 | 根目录 | 分类目录 | 书籍管理 |
 | --- | --- | --- |
 | <img src="docs/v128-cloud-root.png" width="220" alt="根目录" /> | <img src="docs/v128-cloud-folder.png" width="220" alt="分类目录" /> | <img src="docs/v128-cloud-actions.png" width="220" alt="书籍管理" /> |
+
+
+## 新图标和关于页（0.12.9）
+
+原创圆润几何新图标；设置 → 关于页间，查看开发者头像、GitHub 主页、项目、版本更新和许可证。
+
+| 关于页 | 更新与许可 |
+| --- | --- |
+| <img src="docs/v129-about.png" width="280" alt="关于" /> | <img src="docs/v129-about-bottom.png" width="280" alt="关于页下部" /> |
 
 
 ## 界面
@@ -86,7 +95,7 @@
 
 ## 更新记录
 
-[查看所有更新记录](CHANGELOG.md) · [0.12.8 下载及发布说明](https://github.com/entern1t1/PageSpace/releases/tag/v0.12.8)
+[查看所有更新记录](CHANGELOG.md) · [0.12.9 下载及发布说明](https://github.com/entern1t1/PageSpace/releases/tag/v0.12.9)
 
 ## 构建
 

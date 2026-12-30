@@ -10,7 +10,7 @@ final class Store {
  Store(Context c)throws Exception{ctx=c;root=new File(c.getFilesDir(),"reader");if(!root.isDirectory()&&!root.mkdirs())throw new IOException("无法创建书库");catalog=new AtomicFile(new File(root,"catalog.json"));
   try(FileInputStream in=catalog.openRead()){JSONArray a=new JSONArray(new String(read(in,16*1024*1024),StandardCharsets.UTF_8));for(int i=0;i<a.length();i++)books.add(Book.parse(a.getJSONObject(i)));}catch(FileNotFoundException e){}
  }
- synchronized void save()throws Exception{JSONArray a=new JSONArray();for(Book b:books)a.put(b.json());FileOutputStream out=catalog.startWrite();try{out.write(a.toString().getBytes(StandardCharsets.UTF_8));catalog.finishWrite(out);}catch(Exception e){catalog.failWrite(out);throw e;}}
+ synchronized void save()throws Exception{JSONArray a=new JSONArray();for(Book b:books)a.put(b.json());byte[] bytes=a.toString().getBytes(StandardCharsets.UTF_8);if(bytes.length>16*1024*1024)throw new IOException("书架数据达到大小上限");FileOutputStream out=catalog.startWrite();try{out.write(bytes);catalog.finishWrite(out);}catch(Exception e){catalog.failWrite(out);throw e;}}
  Book find(String id){for(Book b:books)if(b.id.equals(id))return b;return null;}
  Book remote(String u){for(Book b:books)if(b.remote.equals(u))return b;return null;}
  File bookFile(Book b){return new File(root,b.id+"."+b.format);}

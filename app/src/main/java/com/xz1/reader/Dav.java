@@ -24,7 +24,7 @@ final class Dav {
    }return out;
   }
  }
- List<Item> scan()throws Exception{directoryCache.clear();List<Item> result=new ArrayList<>();ArrayDeque<HttpUrl> queue=new ArrayDeque<>();Set<HttpUrl> visited=new HashSet<>();queue.add(root);while(!queue.isEmpty()){HttpUrl u=queue.remove();if(!visited.add(u))continue;if(visited.size()>1000||result.size()>20000)throw new IOException("目录太大，缩小 WebDAV 书库范围");List<Item> rows=list(u);directoryCache.put(u,rows);for(Item i:rows){if(i.folder)queue.add(i.url);else result.add(i);}}return result;}
+ List<Item> scan()throws Exception{directoryCache.clear();List<Item> result=new ArrayList<>();ArrayDeque<HttpUrl> queue=new ArrayDeque<>();Set<HttpUrl> visited=new HashSet<>();queue.add(root);while(!queue.isEmpty()){HttpUrl u=queue.remove();if(!visited.add(u))continue;if(visited.size()>1000||result.size()>20000)throw new IOException("目录太大，缩小 WebDAV 书库范围");List<Item> rows=list(u);directoryCache.put(u,rows);for(Item i:rows){if(i.folder){if(!i.name.equals(ProgressSync.DIR))queue.add(i.url);}else result.add(i);}}return result;}
  static String format(String n){String s=n.toLowerCase(Locale.ROOT);if(s.endsWith(".epub"))return "epub";if(s.endsWith(".pdf"))return "pdf";return null;}
  void download(Book b,Store store)throws Exception{HttpUrl u=HttpUrl.get(b.remote);try(Response r=http.newCall(req(u).get().build()).execute()){check(r);if(r.body()==null)throw new IOException("空文件");try(InputStream i=r.body().byteStream()){store.cache(b,i,r.body().contentLength());}}}
  void deleteBook(Book b)throws Exception{

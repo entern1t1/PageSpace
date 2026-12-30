@@ -7,8 +7,10 @@ import java.util.*;
 import java.util.concurrent.TimeUnit;
 import java.nio.charset.StandardCharsets;
 final class Dav {
- final HttpUrl root; final String auth; final Map<HttpUrl,List<Item>> directoryCache=new HashMap<>(); final OkHttpClient http=new OkHttpClient.Builder().followRedirects(false).followSslRedirects(false).connectTimeout(20,TimeUnit.SECONDS).readTimeout(90,TimeUnit.SECONDS).writeTimeout(180,TimeUnit.SECONDS).build();
- Dav(String address,String user,String pass){HttpUrl u=HttpUrl.get(address.trim());if(!u.isHttps()||!u.username().isEmpty()||!u.password().isEmpty()||u.query()!=null||u.fragment()!=null)throw new IllegalArgumentException("请输入 HTTPS WebDAV 文件夹地址");root=u.encodedPath().endsWith("/")?u:u.newBuilder().addPathSegment("").build();auth=Credentials.basic(user,pass,StandardCharsets.UTF_8);}
+ final HttpUrl root; final String auth; final Map<HttpUrl,List<Item>> directoryCache=new HashMap<>(); final OkHttpClient http;
+ static OkHttpClient defaultHttp(){return new OkHttpClient.Builder().followRedirects(false).followSslRedirects(false).connectTimeout(20,TimeUnit.SECONDS).readTimeout(90,TimeUnit.SECONDS).writeTimeout(180,TimeUnit.SECONDS).build();}
+ Dav(String address,String user,String pass){this(address,user,pass,defaultHttp());}
+ Dav(String address,String user,String pass,OkHttpClient http){this.http=http;HttpUrl u=HttpUrl.get(address.trim());if(!u.isHttps()||!u.username().isEmpty()||!u.password().isEmpty()||u.query()!=null||u.fragment()!=null)throw new IllegalArgumentException("请输入 HTTPS WebDAV 文件夹地址");root=u.encodedPath().endsWith("/")?u:u.newBuilder().addPathSegment("").build();auth=Credentials.basic(user,pass,StandardCharsets.UTF_8);}
  static List<String> parts(HttpUrl u){ArrayList<String> p=new ArrayList<>(u.pathSegments());while(!p.isEmpty()&&p.get(p.size()-1).isEmpty())p.remove(p.size()-1);return p;}
  boolean safe(HttpUrl u){if(u==null||!u.isHttps()||!u.host().equals(root.host())||u.port()!=root.port()||!u.username().isEmpty()||!u.password().isEmpty()||u.query()!=null||u.fragment()!=null)return false;List<String> p=parts(u),r=parts(root);if(p.size()<r.size()||!p.subList(0,r.size()).equals(r))return false;for(String s:p)if(s.isEmpty()||s.equals(".")||s.equals("..")||s.contains("/")||s.contains("\\"))return false;return true;}
  Request.Builder req(HttpUrl url){if(!safe(url))throw new IllegalArgumentException("WebDAV 路径无效");return new Request.Builder().url(url).header("Authorization",auth);}
@@ -20,7 +22,7 @@ final class Dav {
   try(Response r=http.newCall(req).execute()){check(r);if(r.body()==null)throw new IOException("空响应");XmlPullParser p=Xml.newPullParser();p.setFeature(XmlPullParser.FEATURE_PROCESS_NAMESPACES,true);p.setFeature(XmlPullParser.FEATURE_PROCESS_DOCDECL,false);p.setInput(r.body().byteStream(),null);List<Item> out=new ArrayList<>();String href=null;boolean collection=false,in=false,type=false;
    for(int e=p.getEventType();e!=XmlPullParser.END_DOCUMENT;e=p.next()){
     if(e==XmlPullParser.START_TAG&&"DAV:".equals(p.getNamespace())){switch(p.getName()){case "response":in=true;href=null;collection=false;type=false;break;case "href":if(in&&href==null)href=p.nextText();break;case "resourcetype":if(in)type=true;break;case "collection":if(in)collection=true;break;}}
-    else if(e==XmlPullParser.END_TAG&&"DAV:".equals(p.getNamespace())&&p.getName().equals("response")){in=false;if(href==null)continue;HttpUrl u=dir.resolve(href.trim());if(!safe(u))continue;List<String> fp=parts(dir),up=parts(u);if(up.size()!=fp.size()+1||!up.subList(0,fp.size()).equals(fp))continue;collection|=u.encodedPath().endsWith("/");if(collection&&!u.encodedPath().endsWith("/"))u=u.newBuilder().addPathSegment("").build();String name=up.get(up.size()-1);if(collection||type&&format(name)!=null)out.add(new Item(u,collection,name));}
+    else if(e==XmlPullParser.END_TAG&&"DAV:".equals(p.getNamespace())&&p.getName().equals("response")){in=false;if(href==null)continue;HttpUrl u=dir.resolve(href.trim());if(!safe(u))continue;List<String> fp=parts(dir),up=parts(u);if(up.size()!=fp.size()+1||!up.subList(0,fp.size()).equals(fp))continue;collection|=u.encodedPath().endsWith("/");if(collection&&!u.encodedPath().endsWith("/"))u=u.newBuilder().addPathSegment("").build();String name=up.get(up.size()-1);if(collection||type&&format(name)!=null){out.add(new Item(u,collection,name));if(out.size()>20000)throw new IOException("目录过大，请缩小范围");}}
    }return out;
   }
  }
@@ -52,6 +54,12 @@ final class Dav {
    int status=resp.code();if(status!=201&&status!=200&&status!=204&&status!=405&&status!=409)check(resp);
    directoryCache.remove(parent);Item checked=matchingFolder(parent,name,country);if(checked==null)throw new IOException("没有确认分类目录创建成功（HTTP "+status+"）");return checked.url;
   }
+ }
+ HttpUrl createFolder(HttpUrl parent,String name)throws Exception{
+  if(!safe(parent)||!parent.encodedPath().endsWith("/")||!BookMetadata.validSegment(name)||!name.equals(name.trim())||name.startsWith("."))throw new IOException("文件夹名称或路径无效");
+  HttpUrl target=parent.newBuilder().addPathSegment(name).addPathSegment("").build();if(!safe(target)||parts(target).size()!=parts(parent).size()+1)throw new IOException("文件夹路径无效");
+  for(Item item:list(parent))if(item.name.equals(name)){if(item.folder)return item.url;throw new IOException("同名文件已存在，未覆盖");}
+  try(Response response=http.newCall(req(target).method("MKCOL",null).build()).execute()){int status=response.code();if(status!=201&&status!=200&&status!=204&&status!=405&&status!=409)check(response);directoryCache.remove(parent);for(Item item:list(parent))if(item.folder&&item.url.equals(target))return target;throw new IOException("无法确认文件夹创建成功（HTTP "+status+"）");}
  }
  HttpUrl groupFor(Book b)throws Exception{
   suggestCategory(b);String author=groupName(b.categoryAuthor,"未知作者"),country=groupName(BookMetadata.canonicalCountry(b.categoryCountry),"待分类");

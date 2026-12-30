@@ -3,8 +3,15 @@
 最初是给 Xperia XZ1 做的阅读器。重点是小屏幕上的横向翻页、清爽的排版，以及自己的云端书库，不带在线书城。
 
 - Android 8.0 及以上
-- [下载 0.12.6 APK](https://github.com/entern1t1/PageSpace/releases/tag/v0.12.6)
+- [下载 0.12.7 APK](https://github.com/entern1t1/PageSpace/releases/tag/v0.12.7)
 - EPUB / PDF，支持本地和 WebDAV
+
+## WebDAV 登录保存（0.12.7）
+
+连接成功后加密保存 WebDAV 账号密码、重启自动恢复。原服务器和账号不变时密码留空继续使用；改账号或地址必须输入新密码。失败不清除旧登录。
+
+<img src="docs/v127-login.png" width="280" alt="测试界面" />
+
 
 ## 界面
 
@@ -70,7 +77,7 @@
 
 ## 更新记录
 
-[查看所有更新记录](CHANGELOG.md) · [0.12.6 下载及发布说明](https://github.com/entern1t1/PageSpace/releases/tag/v0.12.6)
+[查看所有更新记录](CHANGELOG.md) · [0.12.7 下载及发布说明](https://github.com/entern1t1/PageSpace/releases/tag/v0.12.7)
 
 ## 构建
 

@@ -3,8 +3,18 @@
 页间是一款为 Sony Xperia XZ1 等老款安卓手机及小屏手机制作的轻量阅读器，重点适配 XZ1 的屏幕尺寸和性能。保留舒适的横向翻页、清爽排版和私人的 WebDAV 云端书库，不提供书城或推荐内容。
 
 - Android 8.0 及以上
-- [下载 0.12.11 APK](https://github.com/entern1t1/PageSpace/releases/tag/v0.12.11)
+- [下载 0.12.12 APK](https://github.com/entern1t1/PageSpace/releases/tag/v0.12.12)
 - EPUB / PDF，支持本地和 WebDAV
+
+## 注释小窗（0.12.12）
+
+点击书内脚注或尾注时，显示原文中的注释小窗。关闭之后直接继续读原来的页面，不需再从书末找回；长注释可以在小窗内滚动。普通链接与目录仍按原方式跳转。
+
+| 书末注释 | 同页注释 | 小屏适配 |
+| --- | --- | --- |
+| <img src="docs/v1212-endnote.png" width="220" alt="点击书末注释不离开正文" /> | <img src="docs/v1212-inline-note.png" width="220" alt="同页注释圆角小窗" /> | <img src="docs/v1212-note-small.png" width="220" alt="320dp 小屏注释弹窗" /> |
+
+以上为 Android 11 模拟器中的合成 EPUB，实体 XZ1 尚未实测。
 
 ## 真实章节名与目录（0.12.11）
 

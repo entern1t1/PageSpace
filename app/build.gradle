@@ -2,7 +2,7 @@ plugins { id 'com.android.application' }
 android {
  namespace 'com.xz1.reader'
  compileSdk 35
- defaultConfig { applicationId 'com.xz1.reader'; minSdk 26; targetSdk 34; versionCode 25; versionName '0.12.11'; testInstrumentationRunner 'com.xz1.reader.CredentialFixture' }
+ defaultConfig { applicationId 'com.xz1.reader'; minSdk 26; targetSdk 34; versionCode 26; versionName '0.12.12'; testInstrumentationRunner 'com.xz1.reader.CredentialFixture' }
  compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
 }
 dependencies {

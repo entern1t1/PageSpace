@@ -30,10 +30,10 @@ public final class AboutActivity extends AppCompatActivity {
  LinearLayout.LayoutParams block(){LinearLayout.LayoutParams p=layout(-1,-2);p.topMargin=dp(14);return p;}
  LinearLayout card(){LinearLayout c=column();c.setPadding(dp(18),dp(16),dp(18),dp(16));c.setBackground(shape(card,24));return c;}
  void open(String url){try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(url)));}catch(android.content.ActivityNotFoundException e){Toast.makeText(this,"未找到可打开链接的浏览器",Toast.LENGTH_SHORT).show();}}
- void link(LinearLayout box,String title,String subtitle,String url){
+ void link(LinearLayout box,String title,String subtitle,String url){linkAction(box,title,subtitle,()->open(url));} void linkAction(LinearLayout box,String title,String subtitle,Runnable action){
   LinearLayout row=line(),words=column();row.setPadding(dp(10),dp(12),dp(10),dp(12));row.setBackground(ripple(card,18));
   words.addView(text(title,16,ink,true));TextView hint=text(subtitle,12,muted,false);hint.setPadding(0,dp(4),0,0);words.addView(hint);row.addView(words,new LinearLayout.LayoutParams(0,-2,1));
-  TextView arrow=text("↗",21,accent,true);arrow.setGravity(Gravity.CENTER);row.addView(arrow,layout(dp(36),dp(40)));row.setOnClickListener(v->open(url));row.setContentDescription(title+"，"+subtitle);box.addView(row,layout(-1,-2));
+  TextView arrow=text("↗",21,accent,true);arrow.setGravity(Gravity.CENTER);row.addView(arrow,layout(dp(36),dp(40)));row.setOnClickListener(v->action.run());row.setContentDescription(title+"，"+subtitle);box.addView(row,layout(-1,-2));
  }
  @Override public void onCreate(Bundle saved){getDelegate().setLocalNightMode(getSharedPreferences("appearance",0).getInt("mode",AppCompatDelegate.MODE_NIGHT_YES));super.onCreate(saved);
   boolean dark=(getResources().getConfiguration().uiMode&48)==32;paper=dark?0xff17191e:0xffeff2f7;card=dark?0xff22252c:0xffffffff;ink=dark?0xffeef1f6:0xff1c2638;muted=dark?0xffadb7c8:0xff657185;accent=dark?0xff96b4ff:0xff365cad;
@@ -46,7 +46,7 @@ public final class AboutActivity extends AppCompatActivity {
   TextView ver=text("版本 "+version(this),14,accent,true);ver.setGravity(Gravity.CENTER);ver.setPadding(0,dp(4),0,dp(8));hero.addView(ver);
   TextView note=text("留一点时间给阅读。",14,muted,false);note.setGravity(Gravity.CENTER);hero.addView(note);body.addView(hero,block());
   LinearLayout dev=card();dev.addView(text("开发者",13,muted,true));LinearLayout profile=line();profile.setPadding(dp(6),dp(12),dp(6),dp(8));profile.setBackground(ripple(card,18));ImageView avatar=new ImageView(this);avatar.setImageResource(R.drawable.developer_avatar);avatar.setScaleType(ImageView.ScaleType.CENTER_CROP);avatar.setBackground(shape(card,40));avatar.setClipToOutline(true);profile.addView(avatar,layout(dp(58),dp(58)));LinearLayout fields=column();fields.setPadding(dp(15),0,0,0);fields.addView(text("entern1t1",19,ink,true));fields.addView(text("GitHub 个人主页",13,accent,false));profile.addView(fields,new LinearLayout.LayoutParams(0,-2,1));TextView arrow=text("↗",21,accent,true);profile.addView(arrow);profile.setOnClickListener(v->open(PROFILE));profile.setContentDescription("entern1t1，GitHub 个人主页");dev.addView(profile);body.addView(dev,block());
-  LinearLayout resources=card();resources.addView(text("项目与更新",13,muted,true));link(resources,"项目主页","github.com/entern1t1/PageSpace",PROJECT);link(resources,"更新记录与下载","查看 GitHub Releases",UPDATES);link(resources,"许可证","PolyForm Noncommercial 1.0.0 · 非商业用途",LICENSE);body.addView(resources,block());
+  LinearLayout resources=card();resources.addView(text("项目与更新",13,muted,true));link(resources,"项目主页","github.com/entern1t1/PageSpace",PROJECT);linkAction(resources,"检查更新","查找新版本并下载",()->ReleaseUpdater.check(this,"PageSpace",true));link(resources,"更新记录与下载","查看 GitHub Releases",UPDATES);link(resources,"许可证","PolyForm Noncommercial 1.0.0 · 非商业用途",LICENSE);body.addView(resources,block());
   setContentView(root);
  }
 }

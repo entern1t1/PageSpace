@@ -35,7 +35,7 @@ public class MainActivity extends AppCompatActivity {
   networkCallback=new ConnectivityManager.NetworkCallback(){@Override public void onAvailable(Network network){runOnUiThread(()->{if(android.os.SystemClock.elapsedRealtime()-lastSync>5000){needSync=true;nextAutoSync=0;}if(foreground&&!returning&&!busy&&dav!=null&&online())maybeSync();refreshCloudStatus();});}};
   try{connectivity.registerDefaultNetworkCallback(networkCallback);}catch(Exception ignored){}
  }
- @Override public void onResume(){super.onResume();foreground=true;homeClock.removeCallbacks(greetingTick);homeClock.post(greetingTick);refreshHomeGreeting();if(returning&&!busy){returning=false;refreshCatalog();if(ProgressSync.enabled(this))needProgressSync=true;}refreshCloudStatus();maybeSync();}
+ @Override public void onResume(){super.onResume();foreground=true;homeClock.removeCallbacks(greetingTick);homeClock.post(greetingTick);refreshHomeGreeting();if(returning&&!busy){returning=false;refreshCatalog();if(ProgressSync.enabled(this))needProgressSync=true;}refreshCloudStatus();maybeSync();ReleaseUpdater.schedule(this,"PageSpace",()->foreground&&tab==0&&!busy&&!returning);}
  @Override protected void onPause(){foreground=false;homeClock.removeCallbacks(greetingTick);super.onPause();}
  boolean online(){if(connectivity==null)return false;Network n=connectivity.getActiveNetwork();NetworkCapabilities c=n==null?null:connectivity.getNetworkCapabilities(n);return c!=null&&c.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET);}
  final Jackets jackets=new Jackets(this);

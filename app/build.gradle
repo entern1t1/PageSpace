@@ -2,7 +2,7 @@ plugins { id 'com.android.application' }
 android {
  namespace 'com.xz1.reader'
  compileSdk 35
- defaultConfig { applicationId 'com.xz1.reader'; minSdk 26; targetSdk 34; versionCode 28; versionName '0.12.14'; testInstrumentationRunner 'com.xz1.reader.CredentialFixture' }
+ defaultConfig { applicationId 'com.xz1.reader'; minSdk 26; targetSdk 34; versionCode 29; versionName '0.12.15'; testInstrumentationRunner 'com.xz1.reader.CredentialFixture' }
  compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
 }
 dependencies {
@@ -13,3 +13,5 @@ dependencies {
  androidTestImplementation 'androidx.core:core-ktx:1.13.0'
  androidTestImplementation 'androidx.arch.core:core-runtime:2.2.0'
 }
+
+

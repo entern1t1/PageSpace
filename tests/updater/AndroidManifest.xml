@@ -1,0 +1,1 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.xz1.reader.updaterqa"><uses-sdk android:minSdkVersion="26" android:targetSdkVersion="34"/><application android:label="Updater Test"/><instrumentation android:name="updater.qa.UpdateFixture" android:targetPackage="com.xz1.reader"/></manifest>

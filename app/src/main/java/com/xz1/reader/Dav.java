@@ -11,6 +11,9 @@ final class Dav {
  static OkHttpClient defaultHttp(){return new OkHttpClient.Builder().followRedirects(false).followSslRedirects(false).connectTimeout(20,TimeUnit.SECONDS).readTimeout(90,TimeUnit.SECONDS).writeTimeout(180,TimeUnit.SECONDS).build();}
  Dav(String address,String user,String pass){this(address,user,pass,defaultHttp());}
  Dav(String address,String user,String pass,OkHttpClient http){this.http=http;HttpUrl u=HttpUrl.get(address.trim());if(!u.isHttps()||!u.username().isEmpty()||!u.password().isEmpty()||u.query()!=null||u.fragment()!=null)throw new IllegalArgumentException("请输入 HTTPS WebDAV 文件夹地址");root=u.encodedPath().endsWith("/")?u:u.newBuilder().addPathSegment("").build();auth=Credentials.basic(user,pass,StandardCharsets.UTF_8);}
+ private Dav(Dav original){root=original.root;auth=original.auth;http=original.http.newBuilder().dispatcher(new Dispatcher()).build();}
+ // Independent request/cancellation scope and folder cache; credentials remain in memory.
+ Dav fork(){return new Dav(this);}
  static List<String> parts(HttpUrl u){ArrayList<String> p=new ArrayList<>(u.pathSegments());while(!p.isEmpty()&&p.get(p.size()-1).isEmpty())p.remove(p.size()-1);return p;}
  boolean safe(HttpUrl u){if(u==null||!u.isHttps()||!u.host().equals(root.host())||u.port()!=root.port()||!u.username().isEmpty()||!u.password().isEmpty()||u.query()!=null||u.fragment()!=null)return false;List<String> p=parts(u),r=parts(root);if(p.size()<r.size()||!p.subList(0,r.size()).equals(r))return false;for(String s:p)if(s.isEmpty()||s.equals(".")||s.equals("..")||s.contains("/")||s.contains("\\"))return false;return true;}
  Request.Builder req(HttpUrl url){if(!safe(url))throw new IllegalArgumentException("WebDAV 路径无效");return new Request.Builder().url(url).header("Authorization",auth);}

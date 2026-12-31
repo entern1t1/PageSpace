@@ -3,8 +3,22 @@
 页间是一款为 Sony Xperia XZ1 等老款安卓手机及小屏手机制作的轻量阅读器，重点适配 XZ1 的屏幕尺寸和性能。保留舒适的横向翻页、清爽排版和私人的 WebDAV 云端书库，不提供书城或推荐内容。
 
 - Android 8.0 及以上
-- [下载 0.12.13 APK](https://github.com/entern1t1/PageSpace/releases/tag/v0.12.13)
+- [下载 0.12.14 APK](https://github.com/entern1t1/PageSpace/releases/tag/v0.12.14)
 - EPUB / PDF，支持本地和 WebDAV
+
+## 离线优先与后台同步（0.12.14）
+
+- 启动即显示已保存书架，云端同步后台运行。本地导入、已完整缓存的云端书籍无需登录或等待同步，可以直接阅读。
+- 顶部小状态栏可停止后续同步或重试；未缓存云书独立下载，不影响其他本地阅读，完整下载才记为离线缓存。
+- 同步失败保留原账号、缓存、阅读记录与书架；后台操作使用原子字段合并，避免覆盖读书进度。
+
+| 后台同步 | 断网小屏书架 | 断网阅读 |
+| --- | --- | --- |
+| <img src="docs/v1214-background-sync.png" width="220" alt="后台同步不阻止阅读" /> | <img src="docs/v1214-offline-shelf.png" width="220" alt="断网仍显示缓存书架" /> | <img src="docs/v1214-offline-reader.png" width="220" alt="断网打开旧版缓存书籍" /> |
+
+截图均为使用合成书籍的 Android 11 模拟器；实际实体 XZ1 需要日常使用反馈。
+
+
 
 ## 阅读进度胶囊与沉浸四角（0.12.13）
 

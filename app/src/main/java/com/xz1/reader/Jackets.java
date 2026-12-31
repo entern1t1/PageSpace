@@ -21,7 +21,7 @@ final class Jackets {
   Bitmap prior=cache.get(id);if(prior!=null){v.setImageBitmap(prior);return;}
   v.post(()->{if(!v.isAttachedToWindow()||pool.isShutdown()||!id.equals(v.getTag()))return;
    Dav dav=a.dav;Store store=a.store;boolean local=b.offline();String file=b.file,remote=b.remote,cover=b.cover;
-   boolean allow=dav!=null&&a.online()&&!a.connectivity.isActiveNetworkMetered()&&a.getPreferences(0).getBoolean("jackets",true);
+   boolean allow=dav!=null&&!a.needSync&&!a.syncFailed&&a.syncWork==null&&a.bookWork==null&&a.foreground&&a.online()&&!a.connectivity.isActiveNetworkMetered()&&a.getPreferences(0).getBoolean("jackets",true);
    pool.execute(()->{if(Thread.currentThread().isInterrupted())return;
     synchronized(locks[id.hashCode()&3]){
      Bitmap pic=cache.get(id);File dest=new File(store.root,id+".front.jpg");
@@ -34,7 +34,7 @@ final class Jackets {
        if(pic==null){
         File src=new File(file);
         if(!local){
-         
+
          if(!allow||remote.isEmpty())return;
          tmp=File.createTempFile("jacket",".tmp",a.getCacheDir());src=tmp;
          try(Response r=dav.http.newCall(dav.req(HttpUrl.get(remote)).get().build()).execute()){

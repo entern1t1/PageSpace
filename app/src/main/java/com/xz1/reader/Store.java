@@ -6,11 +6,28 @@ import java.nio.charset.StandardCharsets;
 import java.util.*;
 import org.json.*;
 final class Store {
+ // Reader and shelf own independent snapshots. Serialize only the short catalog transaction,
+ // merging fields changed by this snapshot instead of overwriting another activity's changes.
+ private static final Object CATALOG_LOCK=new Object();
  final Context ctx; final File root; final AtomicFile catalog; final ArrayList<Book> books=new ArrayList<>();
+ private LinkedHashMap<String,JSONObject> baseline;
  Store(Context c)throws Exception{ctx=c;root=new File(c.getFilesDir(),"reader");if(!root.isDirectory()&&!root.mkdirs())throw new IOException("无法创建书库");catalog=new AtomicFile(new File(root,"catalog.json"));
-  try(FileInputStream in=catalog.openRead()){JSONArray a=new JSONArray(new String(read(in,16*1024*1024),StandardCharsets.UTF_8));for(int i=0;i<a.length();i++)books.add(Book.parse(a.getJSONObject(i)));}catch(FileNotFoundException e){}
+  synchronized(CATALOG_LOCK){LinkedHashMap<String,JSONObject> current=readCatalog();for(JSONObject row:current.values())books.add(Book.parse(row));baseline=CatalogDelta.snapshot(books);}
  }
- synchronized void save()throws Exception{JSONArray a=new JSONArray();for(Book b:books)a.put(b.json());byte[] bytes=a.toString().getBytes(StandardCharsets.UTF_8);if(bytes.length>16*1024*1024)throw new IOException("书架数据达到大小上限");FileOutputStream out=catalog.startWrite();try{out.write(bytes);catalog.finishWrite(out);}catch(Exception e){catalog.failWrite(out);throw e;}}
+ private LinkedHashMap<String,JSONObject> readCatalog()throws Exception{
+  LinkedHashMap<String,JSONObject> current=new LinkedHashMap<>();
+  try(FileInputStream in=catalog.openRead()){JSONArray a=new JSONArray(new String(read(in,16*1024*1024),StandardCharsets.UTF_8));for(int i=0;i<a.length();i++){Book b=Book.parse(a.getJSONObject(i));current.put(b.id,b.json());}}catch(FileNotFoundException e){}
+  return current;
+ }
+ synchronized void save()throws Exception{
+  LinkedHashMap<String,JSONObject> now=CatalogDelta.snapshot(books);
+  synchronized(CATALOG_LOCK){
+   LinkedHashMap<String,JSONObject> merged=CatalogDelta.merge(baseline,now,readCatalog());JSONArray a=new JSONArray();for(JSONObject b:merged.values())a.put(b);byte[] bytes=a.toString().getBytes(StandardCharsets.UTF_8);if(bytes.length>16*1024*1024)throw new IOException("书架数据达到大小上限");
+   FileOutputStream out=catalog.startWrite();try{out.write(bytes);catalog.finishWrite(out);}catch(Exception e){catalog.failWrite(out);throw e;}
+   // Baseline follows this owner's actual objects, not remote fields it has not loaded.
+   baseline=now;
+  }
+ }
  Book find(String id){for(Book b:books)if(b.id.equals(id))return b;return null;}
  Book remote(String u){for(Book b:books)if(b.remote.equals(u))return b;return null;}
  File bookFile(Book b){return new File(root,b.id+"."+b.format);}

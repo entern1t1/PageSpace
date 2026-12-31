@@ -21,9 +21,9 @@ import java.text.SimpleDateFormat;
 import java.util.*;
 import java.util.concurrent.*;
 public class MainActivity extends AppCompatActivity {
- Store store; Dav dav; final CloudBrowser cloud=new CloudBrowser(this); final ExecutorService executor=Executors.newSingleThreadExecutor();
+ Store store; volatile Dav dav; final CloudBrowser cloud=new CloudBrowser(this); final ExecutorService executor=Executors.newSingleThreadExecutor();final ExecutorService syncExecutor=Executors.newSingleThreadExecutor(),downloadExecutor=Executors.newSingleThreadExecutor();
  LinearLayout root,body;SlidingNav nav; FrostRow floatRow; FrameLayout shell,bodyHost; final LinearLayout[] panels=new LinearLayout[4];final boolean[] dirty={true,true,true,true}; boolean dark; int cardColor,accent,selectedBlue; TextView status; LinearProgressIndicator progress;
- ConnectivityManager connectivity; ConnectivityManager.NetworkCallback networkCallback; boolean foreground=false,needSync=true; boolean savedUnavailable=false;boolean syncFailed=false;long lastSync=0;
+ ConnectivityManager connectivity; ConnectivityManager.NetworkCallback networkCallback; boolean foreground=false,needSync=true; boolean savedUnavailable=false;boolean syncFailed=false;long lastSync=0,nextAutoSync=0;boolean needProgressSync=false;long openSerial=0;volatile CloudWork syncWork,bookWork;static final Object SYNC_SERIAL=new Object();
  int tab=0; boolean busy=false,flow=false,returning=false; String query="",shelfCollection="",nextMark="",nextMarkBook=""; int shelfFilter=0; final String[] shelfFilters={"全部","可离线","云端","未读","在读","已读","EPUB","PDF"}; final int PICK=31,FRONT=32,FOLDER=33,AVATAR=34,EXPORT_BOOK=36;final ArrayList<Book> justImported=new ArrayList<>();String pickedId,exportBookId; android.graphics.Bitmap avatarBitmap; TextView greetingView,phraseView,quoteView,quoteDate; String greetingStamp="";
  int dp(float x){return Math.round(x*getResources().getDisplayMetrics().density);}
  LinearLayout vertical(){LinearLayout v=new LinearLayout(this);v.setOrientation(1);return v;}
@@ -32,10 +32,10 @@ public class MainActivity extends AppCompatActivity {
  @Override public void onCreate(Bundle b){getDelegate().setLocalNightMode(getSharedPreferences("appearance",0).getInt("mode",androidx.appcompat.app.AppCompatDelegate.MODE_NIGHT_YES));super.onCreate(b);if(b!=null){pickedId=b.getString("front");exportBookId=b.getString("exportBook");}try{store=new Store(this);}catch(Exception e){new MaterialAlertDialogBuilder(this).setTitle("书库读取失败").setMessage(e.toString()).setPositiveButton("关闭",(d,w)->finish()).show();return;}
   try{dav=CredentialsStore.load(this);}catch(Exception e){dav=null;savedUnavailable=CredentialsStore.hasProfile(this);}
   flow=getPreferences(0).getBoolean("flow",false);avatarBitmap=android.graphics.BitmapFactory.decodeFile(new File(getFilesDir(),"profile-avatar.png").getPath());build();render();connectivity=(ConnectivityManager)getSystemService(CONNECTIVITY_SERVICE);
-  networkCallback=new ConnectivityManager.NetworkCallback(){@Override public void onAvailable(Network network){runOnUiThread(()->{if(android.os.SystemClock.elapsedRealtime()-lastSync>5000)needSync=true;if(needSync&&foreground&&!returning&&!busy&&dav!=null&&online())sync(false);});}};
+  networkCallback=new ConnectivityManager.NetworkCallback(){@Override public void onAvailable(Network network){runOnUiThread(()->{if(android.os.SystemClock.elapsedRealtime()-lastSync>5000){needSync=true;nextAutoSync=0;}if(foreground&&!returning&&!busy&&dav!=null&&online())maybeSync();refreshCloudStatus();});}};
   try{connectivity.registerDefaultNetworkCallback(networkCallback);}catch(Exception ignored){}
  }
- @Override public void onResume(){super.onResume();foreground=true;homeClock.removeCallbacks(greetingTick);homeClock.post(greetingTick);refreshHomeGreeting();if(returning&&!busy){returning=false;try{store=new Store(this);render();if(ProgressSync.enabled(this)&&dav!=null&&online()&&!needSync)syncProgress(false);}catch(Exception e){message(e.getMessage());}}if(needSync&&store!=null&&dav!=null&&!busy&&online())sync(false);}
+ @Override public void onResume(){super.onResume();foreground=true;homeClock.removeCallbacks(greetingTick);homeClock.post(greetingTick);refreshHomeGreeting();if(returning&&!busy){returning=false;refreshCatalog();if(ProgressSync.enabled(this))needProgressSync=true;}refreshCloudStatus();maybeSync();}
  @Override protected void onPause(){foreground=false;homeClock.removeCallbacks(greetingTick);super.onPause();}
  boolean online(){if(connectivity==null)return false;Network n=connectivity.getActiveNetwork();NetworkCapabilities c=n==null?null:connectivity.getNetworkCapabilities(n);return c!=null&&c.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET);}
  final Jackets jackets=new Jackets(this);
@@ -56,7 +56,7 @@ public class MainActivity extends AppCompatActivity {
   shell=new FrameLayout(this);shell.setBackgroundColor(paper);
   root=vertical();root.setPadding(dp(18),dp(9),dp(18),0);shell.addView(root,new FrameLayout.LayoutParams(-1,-1));
   LinearLayout top=row();heading=label("",30,ink);heading.setTypeface(android.graphics.Typeface.create("sans-serif-medium",0));heading.setLetterSpacing(-.025f);top.addView(heading,weight());tools=row();top.addView(tools);root.addView(top,-1,dp(60));
-  status=label("",12,muted);status.setVisibility(View.GONE);root.addView(status);
+  status=label("",12,muted);status.setVisibility(View.GONE);status.setMinHeight(dp(25));status.setGravity(Gravity.CENTER_VERTICAL);root.addView(status);
   progress=new LinearProgressIndicator(this);progress.setIndeterminate(true);progress.setVisibility(View.GONE);root.addView(progress);
   bodyHost=new FrameLayout(this);root.addView(bodyHost,new LinearLayout.LayoutParams(-1,0,1));body=panel(tab);
   floatRow=new FrostRow();floatRow.setGravity(Gravity.CENTER_VERTICAL);floatRow.setElevation(dp(4));floatRow.setClipChildren(false);floatRow.setClipToPadding(false);
@@ -64,7 +64,7 @@ public class MainActivity extends AppCompatActivity {
   for(int i=0;i<3;i++){final int j=i;FrameLayout b=new FrameLayout(this);ImageView icon=new ImageView(this);icon.setImageResource(ids[i]);icon.setScaleType(ImageView.ScaleType.FIT_CENTER);FrameLayout.LayoutParams ip=new FrameLayout.LayoutParams(dp(23),dp(23),Gravity.TOP|Gravity.CENTER_HORIZONTAL);ip.topMargin=dp(6);b.addView(icon,ip);TextView caption=label(j==2?"统计":names[j],10,muted);caption.setGravity(Gravity.CENTER);caption.setIncludeFontPadding(false);caption.setTypeface(android.graphics.Typeface.create("sans-serif-medium",0));FrameLayout.LayoutParams cp=new FrameLayout.LayoutParams(-1,dp(13),Gravity.BOTTOM);cp.bottomMargin=dp(5);b.addView(caption,cp);
    b.setContentDescription(names[i]);b.setOnClickListener(v->{if(tab==j&&j==2)stats.menu(v);else if(tab!=j||dirty[j])switchTab(j);});nav.addView(b,new LinearLayout.LayoutParams(0,dp(52),1));}
   floatRow.addView(nav,new LinearLayout.LayoutParams(0,dp(60),1));
-  TextView plus=label("+",32,0xfff4f6ff);plus.setTypeface(android.graphics.Typeface.create("sans-serif-light",0));plus.setGravity(Gravity.CENTER);plus.setIncludeFontPadding(false);plus.setBackground(touchShape(0x00000000,40));plus.setContentDescription("导入");plus.setElevation(0);plus.setOnClickListener(v->{v.animate().scaleX(.91f).scaleY(.91f).setDuration(85).withEndAction(()->v.animate().scaleX(1f).scaleY(1f).setDuration(200).setInterpolator(new android.view.animation.OvershootInterpolator(.8f)).start()).start();if(!busy)importSheet();});LinearLayout.LayoutParams pp=new LinearLayout.LayoutParams(dp(60),dp(60));pp.leftMargin=dp(12);floatRow.addView(plus,pp);
+  TextView plus=label("+",32,0xfff4f6ff);plus.setTypeface(android.graphics.Typeface.create("sans-serif-light",0));plus.setGravity(Gravity.CENTER);plus.setIncludeFontPadding(false);plus.setBackground(touchShape(0x00000000,40));plus.setContentDescription("导入");plus.setElevation(0);plus.setOnClickListener(v->{v.animate().scaleX(.91f).scaleY(.91f).setDuration(85).withEndAction(()->v.animate().scaleX(1f).scaleY(1f).setDuration(200).setInterpolator(new android.view.animation.OvershootInterpolator(.8f)).start()).start();if(!busy&&managementAllowed())importSheet();});LinearLayout.LayoutParams pp=new LinearLayout.LayoutParams(dp(60),dp(60));pp.leftMargin=dp(12);floatRow.addView(plus,pp);
   FrameLayout.LayoutParams fp=new FrameLayout.LayoutParams(-1,dp(68),Gravity.BOTTOM);fp.setMargins(dp(18),0,dp(18),dp(9));shell.addView(floatRow,fp);setContentView(shell);
  }
  // Small debounced capture of content only. Never capture navigation itself.
@@ -164,7 +164,7 @@ public class MainActivity extends AppCompatActivity {
  interface Task{void run()throws Exception;}
  interface Failed{void accept(String error);}
  void job(String label,Task task,Runnable done){job(label,task,done,this::message);}
- void job(String label,Task task,Runnable done,Failed failed){if(busy)return;busy=true;status.setVisibility(View.VISIBLE);progress.setVisibility(View.VISIBLE);status.setText(label);executor.execute(()->{String error=null;try{task.run();}catch(Exception e){error=e.getMessage()==null?e.toString():e.getMessage();}final String err=error;runOnUiThread(()->{if(isFinishing()||isDestroyed())return;busy=false;status.setVisibility(View.GONE);progress.setVisibility(View.GONE);status.setText(err==null?"就绪":"操作未完成 · "+err);render();if(err==null&&done!=null)done.run();else if(err!=null&&failed!=null)failed.accept(err);});});}
+ void job(String label,Task task,Runnable done,Failed failed){if(busy||!managementAllowed())return;busy=true;status.setOnClickListener(null);status.setVisibility(View.VISIBLE);progress.setVisibility(View.VISIBLE);status.setText(label);executor.execute(()->{String error=null;try{task.run();}catch(Exception e){error=e.getMessage()==null?e.toString():e.getMessage();}final String err=error;runOnUiThread(()->{if(isFinishing()||isDestroyed())return;busy=false;status.setVisibility(View.GONE);progress.setVisibility(View.GONE);status.setText(err==null?"就绪":"操作未完成 · "+err);render();if(err==null&&done!=null)done.run();else if(err!=null&&failed!=null)failed.accept(err);refreshCloudStatus();});});}
   LinearLayout panel(int which){if(panels[which]==null){LinearLayout v=vertical();v.setVisibility(View.GONE);bodyHost.addView(v,new FrameLayout.LayoutParams(-1,-1));panels[which]=v;}return panels[which];}
  boolean contentSwiping=false;
  void ensureSwipePanel(int index){
@@ -197,7 +197,7 @@ public class MainActivity extends AppCompatActivity {
  List<Book> sorted(){List<Book> a=new ArrayList<>(store.books);a.sort((x,y)->Long.compare(y.last,x.last));return a;}
  void bindBook(View v,Jacket cover,Book b){
   cover.book=b;cover.invalidate();jackets.bind(cover,b);v.setContentDescription(b.title+" "+b.author+(b.offline()?" 可离线":" 云端"));
-  v.setOnClickListener(x->{if(!busy)open(b);});v.setOnLongClickListener(x->{if(!busy)bookActions(b);return true;});
+  v.setOnClickListener(x->{if(!busy)open(b);});v.setOnLongClickListener(x->{if(!busy&&managementAllowed())bookActions(b);return true;});
  }
  final String[] dailyLines={
  "书页一翻，世界便宽了些。","今天，也给自己留一点安静。","光落在纸上，心慢慢静下来。","慢一点，让文字走近你。","不必读得快，读得自在就好。","此刻的书页，只属于你。","一页之间，也藏着很远的地方。","在字里行间，给时间一张座位。","生活很忙，书里总有余地。","今天的阅读，是留给自己的礼物。","把喧嚣留在门外，把故事带进心里。","读几页，便是另一种呼吸。","即使只是几行，也不算白过。","别急着读完，慢慢遇见。","翻到哪里，哪里便是此刻。","读书不为赶路，也能看见远方。","今日的故事，还在等你。","愿你在书里找到片刻自在。","在字与字之间，听见自己的声音。","每次打开书，都是一个小小的出发。","不必追赶每一天，留一页给自己。","一些答案，就藏在没有答案的书里。","书里的世界，不必急着离开。","让文字陪你度过平常的一天。","今天也有值得停留的句子。","带着好奇翻开下一页。","有时一盏灯、一本书，已经足够。","小小的书页，也能装下辽阔。","不求读完，只求读过。","每页都有自己的天气。","给生活添一行温柔的注脚。","世界太快，文字可以慢一点。","翻页的声音，是此刻的节拍。","安静下来，故事才刚开始。","读到喜欢的地方，不妨多停一会儿。","愿今天的你，也能与一本好书相遇。","把未说的话，交给文字。","读书时，不必成为任何人。","轻轻翻一页，便走进一段旅程。","再普通的日子，也有值得记住的一页。","书不会催你，照自己的速度读。","给思绪一个可以休息的地方。","书中的远方，可能比想象更近。","今天不妨与自己的思绪独处。","在这一页，和未知打个照面。","文字落下，时间浮起来。","总有一个故事，适合此刻的心情。","每一页都是一次看世界的新机会。","今天的阅读，可以从一句话开始。","在书与生活之间，留下一点缝隙。","愿你翻过的是书页，也是新的风景。","不必把每个故事读成道理。","允许自己只读喜欢的部分。","在段落的停顿里，找回一点节奏。","一本书，是一场不必预约的相遇。","此刻什么也不用证明，只管读。","好好生活，也好好翻页。","今天的世界，先从这一页开始。","让注意力从远处回来，落在文字上。","一行文字，也足以让日常有所不同。"
@@ -326,13 +326,74 @@ public class MainActivity extends AppCompatActivity {
   LinearLayout aboutCard=cardPanel();settingRow(aboutCard,"关于页间","版本 "+AboutActivity.version(this)+" · 开发者与更新",()->startActivity(new Intent(this,AboutActivity.class)));v.addView(aboutCard,cardParams());
   TextView version=label("页间 · "+AboutActivity.version(this),12,muted);version.setGravity(Gravity.CENTER);version.setPadding(0,dp(22),0,dp(14));v.addView(version);
  } void appearance(){String[] names={"深色","浅色","跟随系统"};int[] modes={androidx.appcompat.app.AppCompatDelegate.MODE_NIGHT_YES,androidx.appcompat.app.AppCompatDelegate.MODE_NIGHT_NO,androidx.appcompat.app.AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM};int current=getSharedPreferences("appearance",0).getInt("mode",modes[0]);int ix=current==modes[1]?1:current==modes[2]?2:0;new MaterialAlertDialogBuilder(this).setTitle("外观主题").setSingleChoiceItems(names,ix,(d,w)->{getSharedPreferences("appearance",0).edit().putInt("mode",modes[w]).apply();d.dismiss();getDelegate().setLocalNightMode(modes[w]);}).setNegativeButton("取消",null).show();} void connect(){connect(null);}
- void connect(Runnable after){LinearLayout f=vertical();f.setPadding(dp(20),0,dp(20),0);EditText url=new EditText(this),user=new EditText(this),pass=new EditText(this);url.setHint("WebDAV 文件夹 HTTPS 地址");url.setSingleLine(true);url.setText(getSharedPreferences("dav",0).getString("url","https://stowdrive.com/dav/Books/"));user.setHint("邮箱 / 用户名");user.setText(getSharedPreferences("dav",0).getString("user",""));pass.setInputType(129);pass.setSaveEnabled(false);CredentialsStore.Saved saved=null;try{saved=CredentialsStore.read(this);}catch(Exception ignored){}final CredentialsStore.Saved existing=saved;pass.setHint(existing!=null?"已保存密码 · 留空继续使用":"应用密码");f.addView(url);f.addView(user);f.addView(pass);
+ void connect(Runnable after){if(!managementAllowed())return;LinearLayout f=vertical();f.setPadding(dp(20),0,dp(20),0);EditText url=new EditText(this),user=new EditText(this),pass=new EditText(this);url.setHint("WebDAV 文件夹 HTTPS 地址");url.setSingleLine(true);url.setText(getSharedPreferences("dav",0).getString("url","https://stowdrive.com/dav/Books/"));user.setHint("邮箱 / 用户名");user.setText(getSharedPreferences("dav",0).getString("user",""));pass.setInputType(129);pass.setSaveEnabled(false);CredentialsStore.Saved saved=null;try{saved=CredentialsStore.read(this);}catch(Exception ignored){}final CredentialsStore.Saved existing=saved;pass.setHint(existing!=null?"已保存密码 · 留空继续使用":"应用密码");f.addView(url);f.addView(user);f.addView(pass);
  String info=existing!=null?"已加密保存账号和密码。地址和账号不变时无需再次输入密码；修改地址或账号必须重新输入。":savedUnavailable?"本机之前的密码无法解密，请重新输入一次。成功后会加密保存。":"使用应用密码。验证成功后会加密保存，下次自动连接。";
  MaterialAlertDialogBuilder builder=new MaterialAlertDialogBuilder(this).setTitle("WebDAV 账号").setMessage(info).setView(f).setNegativeButton("取消",null).setPositiveButton("保存并连接",null);if(CredentialsStore.hasProfile(this))builder.setNeutralButton("断开",(d,w)->confirmDisconnect());androidx.appcompat.app.AlertDialog dialog=builder.create();dialog.setOnShowListener(v->dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener(b->{String u=url.getText().toString().trim(),name=user.getText().toString().trim(),entered=pass.getText().toString();boolean reuse=entered.isEmpty()&&existing!=null&&existing.matches(u,name);if(entered.isEmpty()&&!reuse){pass.setError("请输入应用密码");return;}String password=reuse?existing.password:entered;try{Dav next=new Dav(u,name,password);if(reuse){dav=next;savedUnavailable=false;needSync=true;dialog.dismiss();render();if(after!=null)after.run();else sync(true);return;}dialog.dismiss();job("验证 WebDAV…",()->{try{next.list(next.root);}catch(Exception e){throw new IOException("连接未成功，之前保存的账号密码不变。"+(e.getMessage()==null?"":e.getMessage()));}CredentialsStore.save(this,u,name,password);dav=next;savedUnavailable=false;needSync=true;},()->{if(after!=null)after.run();else sync(false);});}catch(Exception e){message(e.getMessage());}}));dialog.show();}
  void confirmDisconnect(){new MaterialAlertDialogBuilder(this).setTitle("断开 WebDAV？").setMessage("将清除本机加密的账号和密码。云端书籍、已下载书籍、阅读记录都不会删除。下次需要重新登录。").setNegativeButton("取消",null).setPositiveButton("断开",(d,w)->job("清除已保存账号…",()->{CredentialsStore.clear(this);dav=null;savedUnavailable=false;needSync=false;syncFailed=false;},null)).show();}
- void syncProgress(boolean interactive){if(!ProgressSync.enabled(this)){if(interactive)message("请先启用跨设备阅读进度");return;}if(dav==null||!online()){if(interactive)message("请先连接 WebDAV，离线时本机进度仍保留");return;}Dav c=dav;job("同步阅读进度…",()->ProgressSync.synchronize(this,c,store),interactive?()->Toast.makeText(this,"阅读进度已同步",Toast.LENGTH_SHORT).show():null);}
- void sync(boolean interactive){if(interactive)jackets.failed.clear();if(dav==null){if(interactive)connect();return;}if(!online()){needSync=true;if(interactive)message("当前离线，已缓存书籍可正常阅读。待上传书籍会保留。");return;}needSync=false;lastSync=android.os.SystemClock.elapsedRealtime();Dav c=dav;job("同步云端书架…",()->{List<Dav.Item> items=c.scan();for(Dav.Item i:items){if(store.remote(i.url.toString())==null)rememberCloudBook(c,i);}store.save();List<String> failed=new ArrayList<>();for(Book b:store.books)if(b.movePending&&!b.remote.isEmpty()){try{c.moveBook(b);store.save();}catch(Exception e){failed.add(b.title);}}for(Book b:store.books)if(b.pending&&b.offline()){try{c.upload(b);store.save();}catch(Exception e){failed.add(b.title);}}if(ProgressSync.enabled(this))ProgressSync.synchronize(this,c,store);if(!failed.isEmpty())throw new IOException("书架已刷新，"+failed.size()+" 本云端调整或上传未完成，已保留原有副本");},()->{syncFailed=false;render();},err->{needSync=true;syncFailed=true;render();if(interactive)message("同步未完成，已保存密码不变。"+err);});}
- Book rememberCloudBook(Dav connection,Dav.Item item)throws IOException{if(connection!=dav||item.folder||!connection.safe(item.url)||Dav.format(item.name)==null||item.url.encodedPath().endsWith("/"))throw new IOException("无效云端书籍");Book old=store.remote(item.url.toString());if(old!=null)return old;String id=Book.hash(item.url.toString());if(store.find(id)!=null)id=UUID.randomUUID().toString().replace("-","");Book b=new Book(id,item.name.substring(0,item.name.lastIndexOf('.')),Dav.format(item.name));b.remote=item.url.toString();List<String> path=Dav.parts(item.url),root= Dav.parts(connection.root);if(path.size()>=root.size()+3){b.categoryCountry=BookMetadata.segment(path.get(root.size()),"待分类");b.categoryAuthor=BookMetadata.segment(path.get(root.size()+1),"未知作者");}store.books.add(b);return b;}
+ /** Read-only scan and individual downloads use separate workers from management jobs. */
+ final class CloudWork{
+  final Dav account,client;final String title;final long request;final boolean progressOnly;
+  volatile boolean cancelled;private boolean mutating;
+  CloudWork(Dav a,String t,long r,boolean p){account=a;client=a.fork();title=t;request=r;progressOnly=p;}
+  synchronized boolean beginMutation(){if(cancelled||account!=dav)return false;mutating=true;return true;}
+  synchronized void endMutation(){mutating=false;}
+  synchronized void stop(){cancelled=true;if(!mutating)client.http.dispatcher().cancelAll();}
+  boolean current(){return !cancelled&&account==dav&&!Thread.currentThread().isInterrupted();}
+ }
+ boolean managementAllowed(){if(syncWork==null&&bookWork==null)return true;Toast.makeText(this,"后台云端操作进行中，仍可打开离线书籍；点击状态可停止",Toast.LENGTH_SHORT).show();return false;}
+ void refreshCatalog(){if(busy||returning||!foreground)return;try{store=new Store(this);render();}catch(Exception e){Toast.makeText(this,"读取最新书架失败，保留当前书架",Toast.LENGTH_SHORT).show();}}
+ void refreshCloudStatus(){
+  if(status==null||busy)return;CloudWork download=bookWork,sync=syncWork;status.setOnClickListener(null);progress.setVisibility(View.GONE);
+  if(download!=null){status.setText(download.cancelled?"正在停止下载…":"正在下载《"+download.title+"》 · 点击取消");status.setVisibility(View.VISIBLE);progress.setVisibility(View.VISIBLE);status.setOnClickListener(v->{download.stop();refreshCloudStatus();});}
+  else if(sync!=null){status.setText(sync.cancelled?"正在停止同步，仍可阅读":"后台同步中 · 离线书籍可直接阅读 · 点击停止");status.setVisibility(View.VISIBLE);progress.setVisibility(View.VISIBLE);status.setOnClickListener(v->{sync.stop();refreshCloudStatus();});}
+  else if(syncFailed&&dav!=null){status.setText("同步未完成 · 本地可阅读 · 点击重试");status.setVisibility(View.VISIBLE);status.setOnClickListener(v->sync(true));}
+  else if(dav!=null&&!online()){status.setText("当前离线 · 已缓存书籍可直接阅读");status.setVisibility(View.VISIBLE);}
+  else status.setVisibility(View.GONE);
+ }
+ void maybeSync(){if(!foreground||returning||busy||store==null||dav==null||syncWork!=null||!online()||android.os.SystemClock.elapsedRealtime()<nextAutoSync)return;if(needSync)sync(false);else if(needProgressSync&&ProgressSync.enabled(this))syncProgress(false);}
+ void syncProgress(boolean interactive){
+  if(!ProgressSync.enabled(this)){if(interactive)message("请先启用跨设备阅读进度");return;}
+  if(dav==null||!online()){if(interactive)Toast.makeText(this,"当前无法同步，阅读进度保留在本地",Toast.LENGTH_SHORT).show();return;}
+  if(syncWork!=null||busy){needProgressSync=true;if(interactive)Toast.makeText(this,"正在后台同步，稍后继续处理进度",Toast.LENGTH_SHORT).show();return;}
+  needProgressSync=false;startCloudSync(interactive,true);
+ }
+ void sync(boolean interactive){
+  if(interactive)jackets.failed.clear();if(dav==null){if(interactive)connect();return;}
+  if(!online()){needSync=true;refreshCloudStatus();if(interactive)Toast.makeText(this,"当前离线，已缓存书籍仍可阅读",Toast.LENGTH_SHORT).show();return;}
+  if(syncWork!=null||busy){if(interactive)Toast.makeText(this,"同步正在后台进行",Toast.LENGTH_SHORT).show();return;}
+  if(!interactive&&android.os.SystemClock.elapsedRealtime()<nextAutoSync)return;
+  needSync=false;needProgressSync=false;startCloudSync(interactive,false);
+ }
+ void startCloudSync(boolean interactive,boolean progressOnly){
+  CloudWork w=new CloudWork(dav,"",0,progressOnly);syncWork=w;lastSync=android.os.SystemClock.elapsedRealtime();refreshCloudStatus();
+  syncExecutor.execute(()->{String error=null;try{synchronized(SYNC_SERIAL){if(!w.current())throw new IOException("已停止同步");
+   if(!w.progressOnly){
+    List<Dav.Item> items=w.client.scan();if(!w.current())throw new IOException("已停止同步");
+    Store snapshot=new Store(getApplicationContext());for(Dav.Item i:items){if(!w.current())throw new IOException("已停止同步");rememberCloudBook(snapshot,w.client,i);}if(w.current())snapshot.save();
+    List<String> failed=new ArrayList<>();
+    for(Book b:snapshot.books)if(b.movePending&&!b.remote.isEmpty()){
+     if(!w.beginMutation())break;try{w.client.moveBook(b);snapshot.save();}catch(Exception e){failed.add(b.title);}finally{w.endMutation();}
+    }
+    for(Book b:snapshot.books)if(b.pending&&b.offline()){
+     if(!w.beginMutation())break;try{w.client.upload(b);snapshot.save();}catch(Exception e){failed.add(b.title);}finally{w.endMutation();}
+    }
+    if(!failed.isEmpty())throw new IOException("部分云端调整或上传未完成，已保留原有副本");
+   }
+   if(w.current()&&ProgressSync.enabled(this)){
+    // Read again after transfers, never use the original pre-scan reading snapshot.
+    if(w.beginMutation())try{ProgressSync.synchronize(this,w.client,new Store(getApplicationContext()));}finally{w.endMutation();}
+   }
+  }}catch(Exception e){error=e.getMessage()==null?e.toString():e.getMessage();}
+  final String err=error;runOnUiThread(()->{
+   if(syncWork!=w)return;syncWork=null;if(isFinishing()||isDestroyed())return;
+   if(w.account!=dav){refreshCloudStatus();return;}
+   if(w.cancelled||err!=null){if(!w.progressOnly)needSync=!w.cancelled;else needProgressSync=!w.cancelled;syncFailed=err!=null&&!w.cancelled;nextAutoSync=android.os.SystemClock.elapsedRealtime()+60000;}
+   else{syncFailed=false;nextAutoSync=0;}
+   refreshCatalog();refreshCloudStatus();if(interactive&&!w.cancelled&&foreground&&!returning){if(err==null)Toast.makeText(this,"同步完成",Toast.LENGTH_SHORT).show();else Toast.makeText(this,"同步未完成，账号和本地书籍不变",Toast.LENGTH_LONG).show();}
+   if(!w.cancelled&&err==null)maybeSync();
+  });});
+ }
+ Book rememberCloudBook(Dav connection,Dav.Item item)throws IOException{if(connection!=dav)throw new IOException("连接已变更");return rememberCloudBook(store,connection,item);} static Book rememberCloudBook(Store store,Dav connection,Dav.Item item)throws IOException{if(item.folder||!connection.safe(item.url)||Dav.format(item.name)==null||item.url.encodedPath().endsWith("/"))throw new IOException("无效云端书籍");Book old=store.remote(item.url.toString());if(old!=null)return old;String id=Book.hash(item.url.toString());if(store.find(id)!=null)id=UUID.randomUUID().toString().replace("-","");Book b=new Book(id,item.name.substring(0,item.name.lastIndexOf('.')),Dav.format(item.name));b.remote=item.url.toString();List<String> path=Dav.parts(item.url),root= Dav.parts(connection.root);if(path.size()>=root.size()+3){b.categoryCountry=BookMetadata.segment(path.get(root.size()),"待分类");b.categoryAuthor=BookMetadata.segment(path.get(root.size()+1),"未知作者");}store.books.add(b);return b;}
  void exportBook(Book b){if(!b.offline()){if(dav==null||!online()){message("这本书尚未缓存，请联网后再导出原文件。");return;}new MaterialAlertDialogBuilder(this).setTitle("导出原文件").setMessage("先完整下载这本书作为离线缓存，再选择保存位置。云端原文件和阅读记录不变。缓存可在设置中清理。").setNegativeButton("取消",null).setPositiveButton("下载并导出",(d,w)->{Dav c=dav;job("准备原文件…",()->{c.download(b,store);b.autoCache=true;store.metadata(b);store.save();},()->exportBook(b));}).show();return;}exportBookId=b.id;Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(b.format.equals("epub")?"application/epub+zip":"application/pdf");String name=b.title.replaceAll("[/\\\\:*?\"<>|\\p{Cntrl}]","_").trim();if(name.isEmpty())name="书籍";if(name.length()>120)name=name.substring(0,120);i.putExtra(Intent.EXTRA_TITLE,name+"."+b.format);try{startActivityForResult(i,EXPORT_BOOK);}catch(ActivityNotFoundException e){exportBookId=null;message("系统文件选择器不可用");}}
  void exportResult(int result,Intent data){String id=exportBookId;exportBookId=null;if(result!=RESULT_OK||data==null||data.getData()==null||id==null)return;Book b=store.find(id);if(b==null||!b.offline()){message("原文件不存在，未导出");return;}Uri uri=data.getData();job("导出原文件…",()->{File source=store.bookFile(b);if(!source.isFile()||!source.getCanonicalFile().equals(new File(b.file).getCanonicalFile()))throw new IOException("原文件路径无效");try(InputStream in=new FileInputStream(source);OutputStream out=getContentResolver().openOutputStream(uri,"w")){if(out==null)throw new IOException("无法写入所选位置");long n=Store.copy(in,out,OfflineCache.MAX);out.flush();if(n!=source.length())throw new IOException("原文件未完整写入");}},()->message("已导出原文件"),err->message("导出未完成，请检查所选位置的文件后重试。原书不变。"));}
  void pickFolder(){Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);startActivityForResult(i,FOLDER);} void collectFolder(Uri tree,String parent,ArrayList<Uri> list,int depth)throws IOException{if(depth>32||list.size()>=2000)return;Uri children=android.provider.DocumentsContract.buildChildDocumentsUriUsingTree(tree,parent);String[] cols={android.provider.DocumentsContract.Document.COLUMN_DOCUMENT_ID,android.provider.DocumentsContract.Document.COLUMN_DISPLAY_NAME,android.provider.DocumentsContract.Document.COLUMN_MIME_TYPE};try(Cursor c=getContentResolver().query(children,cols,null,null,null)){if(c==null)return;while(c.moveToNext()&&list.size()<2000){String id=c.getString(0),name=c.getString(1),mime=c.getString(2);if(android.provider.DocumentsContract.Document.MIME_TYPE_DIR.equals(mime))collectFolder(tree,id,list,depth+1);else if(name!=null&&Dav.format(name)!=null)list.add(android.provider.DocumentsContract.buildDocumentUriUsingTree(tree,id));}}} void pick(){Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.addCategory(Intent.CATEGORY_OPENABLE);i.setType("*/*");i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE,true);i.putExtra(Intent.EXTRA_MIME_TYPES,new String[]{"application/epub+zip","application/pdf","application/octet-stream"});startActivityForResult(i,PICK);}
@@ -358,22 +419,38 @@ public class MainActivity extends AppCompatActivity {
   if(books.size()>show){TextView more=text("另 "+(books.size()-show)+" 本使用自动建议分类。",13);more.setPadding(0,dp(10),0,0);box.addView(more);}
   new MaterialAlertDialogBuilder(this).setTitle("导入分类 · "+books.size()+" 本").setView(sc).setNegativeButton("仅保留本地",(d,w)->{}).setPositiveButton(dav==null?"确认分类，连接后同步":"确认并同步",(d,w)->{for(int i=0;i<books.size();i++){Book b=books.get(i);if(i<show){b.categoryCountry=Dav.groupName(countries.get(i).getText().toString(),"待分类");b.categoryAuthor=Dav.groupName(authors.get(i).getText().toString(),"未知作者");}b.pending=true;}try{store.save();render();if(dav!=null)sync(false);}catch(Exception e){message(e.getMessage());}}).show();
  }
- void editCloudCategory(Book b,boolean uploadNow){if(!b.remote.isEmpty()){message("已同步的书籍不会自动移动，避免改变原云端路径。");return;}if(!b.offline()){message("找不到本地书籍");return;}if(b.categoryAuthor.isEmpty())b.categoryAuthor=BookMetadata.segment(BookMetadata.preferredAuthor(b.author),"未知作者");if(b.categoryCountry.isEmpty())b.categoryCountry=BookMetadata.countryOf(b.categoryAuthor);LinearLayout box=vertical();box.setPadding(dp(20),dp(7),dp(20),dp(7));EditText country=categoryField("国家",b.categoryCountry),author=categoryField("作者",b.categoryAuthor);box.addView(country);box.addView(author);TextView help=text("确认后使用国家／作者目录。已存在的分类目录会复用。",13);box.addView(help);new MaterialAlertDialogBuilder(this).setTitle(uploadNow?"上传并分类":"修改云端分类").setView(box).setNegativeButton("取消",null).setPositiveButton(uploadNow?"开始上传":"保存",(d,w)->{b.categoryCountry=Dav.groupName(country.getText().toString(),"待分类");b.categoryAuthor=Dav.groupName(author.getText().toString(),"未知作者");if(uploadNow)b.pending=true;try{store.save();render();if(uploadNow){if(dav==null)connect();else sync(true);}}catch(Exception e){message(e.getMessage());}}).show();} void open(Book b){
-  if(b.offline()){launch(b);return;}
+ void editCloudCategory(Book b,boolean uploadNow){if(!managementAllowed())return;if(!b.remote.isEmpty()){message("已同步的书籍不会自动移动，避免改变原云端路径。");return;}if(!b.offline()){message("找不到本地书籍");return;}if(b.categoryAuthor.isEmpty())b.categoryAuthor=BookMetadata.segment(BookMetadata.preferredAuthor(b.author),"未知作者");if(b.categoryCountry.isEmpty())b.categoryCountry=BookMetadata.countryOf(b.categoryAuthor);LinearLayout box=vertical();box.setPadding(dp(20),dp(7),dp(20),dp(7));EditText country=categoryField("国家",b.categoryCountry),author=categoryField("作者",b.categoryAuthor);box.addView(country);box.addView(author);TextView help=text("确认后使用国家／作者目录。已存在的分类目录会复用。",13);box.addView(help);new MaterialAlertDialogBuilder(this).setTitle(uploadNow?"上传并分类":"修改云端分类").setView(box).setNegativeButton("取消",null).setPositiveButton(uploadNow?"开始上传":"保存",(d,w)->{b.categoryCountry=Dav.groupName(country.getText().toString(),"待分类");b.categoryAuthor=Dav.groupName(author.getText().toString(),"未知作者");if(uploadNow)b.pending=true;try{store.save();render();if(uploadNow){if(dav==null)connect();else sync(true);}}catch(Exception e){message(e.getMessage());}}).show();} void open(Book b){
+  if(b==null)return;
+  if(b.offline()){launch(b);return;} // No DAV, executor, or synchronization gate for complete local files.
   if(dav==null){message("尚未缓存，请先连接 WebDAV。");return;}
   if(!online()){message("当前离线，这本书尚未缓存。联网打开一次即可离线阅读。");return;}
-  job("首次下载并离线保留 "+b.title+"…",()->{dav.download(b,store);b.autoCache=true;store.metadata(b);store.save();},()->launch(b));
+  if(bookWork!=null){Toast.makeText(this,"正在下载一本书，点击状态可取消；本地书籍仍可阅读",Toast.LENGTH_SHORT).show();return;}
+  CloudWork w=new CloudWork(dav,b.title,++openSerial,false);bookWork=w;String id=b.id;refreshCloudStatus();
+  downloadExecutor.execute(()->{String error=null;boolean complete=false;try{
+   Store local=new Store(getApplicationContext());Book target=local.find(id);if(target==null)throw new IOException("书籍已移除");
+   if(!target.offline()){
+    if(!w.current())throw new IOException("已取消");w.client.download(target,local);
+    target.autoCache=true;local.metadata(target);local.save();
+   }
+   complete=target.offline();
+  }catch(Exception e){error=e.getMessage()==null?e.toString():e.getMessage();}
+  final String err=error;final boolean ready=complete;runOnUiThread(()->{
+   if(bookWork!=w)return;bookWork=null;if(isFinishing()||isDestroyed())return;
+   refreshCatalog();refreshCloudStatus();if(w.cancelled||w.account!=dav)return;
+   if(ready&&w.request==openSerial&&foreground&&!returning){Book result=store.find(id);if(result!=null&&result.offline())launch(result);}
+   else if(err!=null&&foreground&&!returning&&w.request==openSerial)Toast.makeText(this,"下载未完成，可点击书籍重试",Toast.LENGTH_LONG).show();
+  });});
  }
- void launch(Book b){returning=true;Intent i=new Intent(this,ReaderActivity.class).putExtra("id",b.id);if(b.id.equals(nextMarkBook)&&!nextMark.isEmpty())i.putExtra("mark",nextMark);nextMark="";nextMarkBook="";startActivity(i);}
- void keepOffline(Book b){
+ void launch(Book b){openSerial++;returning=true;Intent i=new Intent(this,ReaderActivity.class).putExtra("id",b.id);if(b.id.equals(nextMarkBook)&&!nextMark.isEmpty())i.putExtra("mark",nextMark);nextMark="";nextMarkBook="";startActivity(i);}
+ void keepOffline(Book b){if(!managementAllowed())return;
   if(b.offline()){if(b.autoCache){job("保留离线书籍…",()->{b.autoCache=false;store.save();},()->message("已设为手动离线保留，不会随自动缓存清理。"));}else message("已离线保留");return;}
   if(dav==null){message("请先连接 WebDAV");return;}
   if(!online()){message("当前离线，联网后可下载书籍。");return;}
   job("缓存书籍…",()->{dav.download(b,store);b.autoCache=false;store.metadata(b);store.save();},null);
  }
- void cacheAll(){if(dav==null){message("请先连接 WebDAV");return;}new MaterialAlertDialogBuilder(this).setTitle("离线保留全部书籍").setMessage("这会下载未缓存书籍，并将已自动缓存的书籍设为手动保留。需要较多存储空间。").setNegativeButton("取消",null).setPositiveButton("下载并保留",(d,w)->job("缓存全部书籍…",()->{for(Book b:store.books){if(!b.offline()&&!b.remote.isEmpty()){dav.download(b,store);store.metadata(b);}if(b.offline()){b.autoCache=false;store.save();}}},null)).show();}
+ void cacheAll(){if(!managementAllowed())return;if(dav==null){message("请先连接 WebDAV");return;}new MaterialAlertDialogBuilder(this).setTitle("离线保留全部书籍").setMessage("这会下载未缓存书籍，并将已自动缓存的书籍设为手动保留。需要较多存储空间。").setNegativeButton("取消",null).setPositiveButton("下载并保留",(d,w)->job("缓存全部书籍…",()->{for(Book b:store.books){if(!b.offline()&&!b.remote.isEmpty()){dav.download(b,store);store.metadata(b);}if(b.offline()){b.autoCache=false;store.save();}}},null)).show();}
  String cacheInfo(){int count=0;long size=0;for(Book b:store.books)if(store.clearable(b)){count++;size+=store.cacheSize(b);}return count+" 本 · "+android.text.format.Formatter.formatFileSize(this,size);}
- void cacheManager(){
+ void cacheManager(){if(!managementAllowed())return;
   ArrayList<Book> items=new ArrayList<>();for(Book b:store.books)if(store.clearable(b))items.add(b);
   if(items.isEmpty()){message("阅读云端书籍时会自动完整缓存，可离线阅读。缓存不会自动淘汰；历史版本的离线副本和手动保留的书籍不在此清理范围。当前没有可清理的自动缓存。");return;}
   String[] labels=new String[items.size()];for(int i=0;i<items.size();i++){Book b=items.get(i);labels[i]=b.title+"  ·  "+android.text.format.Formatter.formatFileSize(this,store.cacheSize(b));}
@@ -384,14 +461,14 @@ public class MainActivity extends AppCompatActivity {
   new MaterialAlertDialogBuilder(this).setTitle("清理自动缓存？").setMessage("仅清理所选 "+items.size()+" 本云端书籍的本地自动缓存。保留云端原书、书籍信息、阅读进度、统计和手动下载的书籍。联网打开时会再次自动缓存。").setNegativeButton("取消",null).setPositiveButton("清理",(d,w)->job("清理离线缓存…",()->{for(Book b:items){if(store.clearable(b)){synchronized(jackets.locks[b.id.hashCode()&3]){store.clearAutomatic(b);}}}},null)).show();
  }
  @Override protected void onSaveInstanceState(Bundle out){out.putString("front",pickedId);out.putString("exportBook",exportBookId);super.onSaveInstanceState(out);}
- void bookActions(Book b){new MaterialAlertDialogBuilder(this).setTitle(b.title).setItems(new String[]{"阅读","编辑书籍信息","缓存到手机","上传到云端","更换封面","恢复自动封面","删除书籍…","修改云端分类","设置合集","导出原文件"},(d,w)->{
+ void bookActions(Book b){if(!managementAllowed())return;new MaterialAlertDialogBuilder(this).setTitle(b.title).setItems(new String[]{"阅读","编辑书籍信息","缓存到手机","上传到云端","更换封面","恢复自动封面","删除书籍…","修改云端分类","设置合集","导出原文件"},(d,w)->{
   if(w==9){exportBook(b);return;}if(w==8){changeCollection(b);return;}if(w==1){editBookInfo(b);return;}if(w==7){editBookInfo(b);return;}if(w==6){deleteOptions(b);return;}
   if(w==4){pickedId=b.id;Intent intent=new Intent(Intent.ACTION_OPEN_DOCUMENT);intent.setType("image/*");intent.addCategory(Intent.CATEGORY_OPENABLE);startActivityForResult(intent,FRONT);return;}
   if(w==5){job("恢复封面…",()->{synchronized(jackets.locks[b.id.hashCode()&3]){new File(store.root,b.id+".front.jpg").delete();jackets.cache.remove(b.id);jackets.failed.clear();}},null);return;}
   if(w==0)open(b);else if(w==2){keepOffline(b);}else if(w==3){if(!b.remote.isEmpty()){if(b.movePending)sync(true);else message("此书已同步或来自云端");}else editCloudCategory(b,true);}
  }).show();}
  EditText infoInput(LinearLayout box,String label,String value,int limit){TextView heading=text(label,13);heading.setPadding(0,dp(12),0,0);box.addView(heading);EditText f=new EditText(this);f.setTextSize(16);f.setSingleLine(true);f.setFilters(new InputFilter[]{new InputFilter.LengthFilter(limit)});f.setText(value);box.addView(f,-1,dp(48));return f;}
- void editBookInfo(Book b){
+ void editBookInfo(Book b){if(!managementAllowed())return;
   if(busy)return;boolean cloud=!b.remote.isEmpty();String authorDefault=b.author,countryDefault=b.categoryCountry;
   if(cloud&&dav!=null)try{okhttp3.HttpUrl remote=okhttp3.HttpUrl.get(b.remote);List<String> path=Dav.parts(remote),prefix=Dav.parts(dav.root);if(dav.safe(remote)&&path.size()>=prefix.size()+3){if(countryDefault.isEmpty())countryDefault=path.get(prefix.size());if(authorDefault.isEmpty())authorDefault=path.get(path.size()-2);}}catch(Exception ignored){}
   if(authorDefault.isEmpty()&&!b.categoryAuthor.isEmpty()&&!b.categoryAuthor.equals(BookMetadata.UNKNOWN_AUTHOR))authorDefault=b.categoryAuthor;
@@ -412,7 +489,7 @@ public class MainActivity extends AppCompatActivity {
    if(cloud){if(follow.isChecked()){b.movePending=true;b.renamePending=b.renamePending||renamed;}else{b.movePending=false;b.renamePending=false;}}
    dialog.dismiss();job("保存书籍信息…",()->store.save(),()->{if(cloud&&b.movePending){needSync=true;if(dav!=null)sync(false);else message("已保存，连接云端后将重新分类。");}});
   });
- } void deleteOptions(Book b){
+ } void deleteOptions(Book b){if(!managementAllowed())return;
   if(busy)return;
   new MaterialAlertDialogBuilder(this).setTitle("删除《"+b.title+"》").setItems(new String[]{"从本地删除","从云端删除","云端和本地一起删除"},(dialog,which)->confirmDelete(b,which)).setNegativeButton("取消",null).show();
  }
@@ -439,5 +516,5 @@ public class MainActivity extends AppCompatActivity {
    }
   },null)).show();
  } @Override public void onBackPressed(){if(tab==2&&stats.page!=0){stats.open(0);return;}if(tab==3){switchTab(0);return;}super.onBackPressed();}
- @Override protected void onDestroy(){if(connectivity!=null&&networkCallback!=null)try{connectivity.unregisterNetworkCallback(networkCallback);}catch(Exception ignored){}super.onDestroy();jackets.pool.shutdownNow();executor.shutdownNow();}
+ @Override protected void onDestroy(){if(connectivity!=null&&networkCallback!=null)try{connectivity.unregisterNetworkCallback(networkCallback);}catch(Exception ignored){}if(syncWork!=null)syncWork.stop();if(bookWork!=null)bookWork.stop();super.onDestroy();jackets.pool.shutdownNow();executor.shutdownNow();syncExecutor.shutdown();downloadExecutor.shutdownNow();}
 }

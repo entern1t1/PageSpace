@@ -38,7 +38,7 @@ final class ProgressSync {
   int changed=0;for(HttpUrl f:files(d,dir)){
    try(Response r=d.http.newCall(d.req(f).get().build()).execute()){if(r.code()==404)continue;Dav.check(r);if(r.body()==null)continue;JSONObject data=new JSONObject(new String(Store.read(r.body().byteStream(),LIMIT),StandardCharsets.UTF_8));if(data.optInt("schema")!=1)continue;JSONObject items=data.optJSONObject("positions");if(items==null)continue;Iterator<String> iter=items.keys();while(iter.hasNext()){String k=iter.next();Book b=books.get(k);JSONObject p=items.optJSONObject(k);if(b!=null&&p!=null&&merge(b,p))changed++;}}
   }
-  if(changed>0)store.save();JSONObject positions=new JSONObject();for(Map.Entry<String,Book> entry:books.entrySet())if(timestamp(entry.getValue())>0)positions.put(entry.getKey(),location(entry.getValue()));JSONObject out=new JSONObject().put("schema",1).put("positions",positions);byte[] bytes=out.toString().getBytes(StandardCharsets.UTF_8);if(bytes.length>LIMIT)throw new IOException("阅读进度文件超过上限");
+  if(changed>0)store.save();books.clear();for(Book latest:new Store(c).books){String k=key(d,latest);if(!k.isEmpty())books.put(k,latest);}JSONObject positions=new JSONObject();for(Map.Entry<String,Book> entry:books.entrySet())if(timestamp(entry.getValue())>0)positions.put(entry.getKey(),location(entry.getValue()));JSONObject out=new JSONObject().put("schema",1).put("positions",positions);byte[] bytes=out.toString().getBytes(StandardCharsets.UTF_8);if(bytes.length>LIMIT)throw new IOException("阅读进度文件超过上限");
   if(positions.length()>0)try(Response r=d.http.newCall(d.req(own).put(RequestBody.create(bytes,MediaType.get("application/json"))).build()).execute()){Dav.check(r);}return changed;
  }
 }

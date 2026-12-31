@@ -18,8 +18,31 @@ final class EpubContents {
   final int chapter,depth;final String title,fragment;
   Entry(int c,String t,String f,int d){chapter=c;title=t;fragment=f;depth=d;}
  }
+ static final class Catalog {
+  final List<Entry> entries,fallbacks;
+  Catalog(List<Entry> entries,List<Entry> fallbacks){this.entries=entries;this.fallbacks=fallbacks;}
+  String fallbackTitle(int chapter){return chapter>=0&&chapter<fallbacks.size()?fallbacks.get(chapter).title:"第 "+(chapter+1)+" 章";}
+ }
  static List<Entry> read(Epub e){return read(e.root,e.chapters);}
- static List<Entry> read(File root,List<File> chapters){
+ static List<Entry> read(File root,List<File> chapters){return catalog(root,chapters).entries;}
+ static Catalog catalog(Epub e){return catalog(e.root,e.chapters);}
+ static Catalog catalog(File root,List<File> chapters){
+  List<Entry> navigation=readNavigation(root,chapters), fallback=fallback(chapters);
+  return new Catalog(complete(navigation,fallback),fallback);
+ }
+ static List<Entry> complete(List<Entry> navigation,List<Entry> fallback){
+  if(navigation.isEmpty())return fallback;
+  ArrayList<Entry> result=new ArrayList<>();boolean[] seen=new boolean[fallback.size()];
+  for(Entry e:navigation)if(e.chapter>=0&&e.chapter<fallback.size())seen[e.chapter]=true;
+  // Preserve authored order; insert missing spine sections in a linear-time pass.
+  int next=0;
+  for(Entry e:navigation){if(e.chapter<0||e.chapter>=fallback.size())continue;
+   while(next<e.chapter){if(!seen[next])result.add(fallback.get(next));next++;}
+   result.add(new Entry(e.chapter,e.title.isEmpty()?fallback.get(e.chapter).title:e.title,e.fragment,e.depth));}
+  while(next<seen.length){if(!seen[next])result.add(fallback.get(next));next++;}
+  return result;
+ }
+ static List<Entry> readNavigation(File root,List<File> chapters){
   Map<File,Integer> indices=new HashMap<>();for(int i=0;i<chapters.size();i++)try{File f=chapters.get(i).getCanonicalFile();if(!indices.containsKey(f))indices.put(f,i);}catch(IOException ignored){}
   try{
    Document container=xml(resolve(root,root,"META-INF/container.xml"));
@@ -37,7 +60,7 @@ final class EpubContents {
    if(ncx==null)ncx=ncxFirst;
    if(ncx!=null)try{List<Entry> out=ncx(root,ncx,indices);if(!out.isEmpty())return out;}catch(Exception ignored){}
   }catch(Exception ignored){}
-  return fallback(chapters);
+  return Collections.emptyList();
  }
  static List<Entry> nav(File root,File file,Map<File,Integer> indices)throws Exception{
   Document d=xml(file);NodeList nodes=d.getElementsByTagNameNS("*","nav");Element toc=null,only=null;int count=0;
@@ -83,7 +106,7 @@ final class EpubContents {
    int q=path.indexOf('?');if(q>=0)path=path.substring(0,q);
    File f=path.isEmpty()?origin.getCanonicalFile():resolve(root,origin.getParentFile(),path);
    Integer chapter=indices.get(f);if(chapter==null)return null;
-   return new Entry(chapter,name.isEmpty()?"第 "+(chapter+1)+" 章":name,fragment,depth);
+   return new Entry(chapter,name,fragment,depth);
   }catch(Exception ignored){return null;}
  }
  static String decode(String s)throws Exception{return URLDecoder.decode(s.replace("+","%2B"),"UTF-8");}
@@ -137,10 +160,11 @@ final class EpubContents {
  static final Pattern H1=Pattern.compile("(?is)<(?:[a-z][\\w.-]*:)?h1\\b[^>]*>(.*?)</(?:[a-z][\\w.-]*:)?h1\\s*>");
  static final Pattern TITLE=Pattern.compile("(?is)<(?:[a-z][\\w.-]*:)?title\\b[^>]*>(.*?)</(?:[a-z][\\w.-]*:)?title\\s*>");
  static final Pattern H2=Pattern.compile("(?is)<(?:[a-z][\\w.-]*:)?h2\\b[^>]*>(.*?)</(?:[a-z][\\w.-]*:)?h2\\s*>");
+ static final Pattern H3=Pattern.compile("(?is)<(?:[a-z][\\w.-]*:)?h3\\b[^>]*>(.*?)</(?:[a-z][\\w.-]*:)?h3\\s*>");
  static final Pattern ENTITY=Pattern.compile("&(#(?:x[0-9a-fA-F]{1,6}|[0-9]{1,7})|amp|lt|gt|quot|apos|nbsp|mdash|ndash|hellip);",Pattern.CASE_INSENSITIVE);
  static String matchTitle(String html,Pattern p){Matcher m=p.matcher(html);while(m.find()){String t=plain(m.group(1));if(!t.isEmpty())return t;}return "";}
  static String plain(String html){String s=html.replaceAll("(?is)<(?:script|style)\\b[^>]*>.*?</(?:script|style)\\s*>","").replaceAll("(?s)<!--.*?-->","").replaceAll("(?is)<[^>]*>","");Matcher m=ENTITY.matcher(s);StringBuffer b=new StringBuffer();while(m.find()){String value=m.group(1).toLowerCase(Locale.ROOT),r;switch(value){case "amp":r="&";break;case "lt":r="<";break;case "gt":r=">";break;case "quot":r="\"";break;case "apos":r="'";break;case "nbsp":r=" ";break;case "mdash":r="—";break;case "ndash":r="–";break;case "hellip":r="…";break;default:try{int cp=value.startsWith("#x")?Integer.parseInt(value.substring(2),16):Integer.parseInt(value.substring(1));r=Character.isValidCodePoint(cp)&&!(cp>=0xd800&&cp<=0xdfff)?new String(Character.toChars(cp)):"";}catch(Exception e){r="";}}m.appendReplacement(b,Matcher.quoteReplacement(r));}m.appendTail(b);return clean(b.toString());}
- static List<Entry> fallback(List<File> chapters){List<Entry> out=new ArrayList<>();long budget=MAX_FALLBACK_BYTES;for(int i=0;i<chapters.size();i++){String title="";if(budget>0)try{byte[] bytes=readBytes(chapters.get(i),(int)Math.min(MAX_HEAD,budget),false);budget-=bytes.length;String html=decoded(bytes);title=matchTitle(html,H1);if(title.isEmpty())title=matchTitle(html,TITLE);if(title.isEmpty())title=matchTitle(html,H2);}catch(Exception ignored){}
+ static List<Entry> fallback(List<File> chapters){List<Entry> out=new ArrayList<>();long budget=MAX_FALLBACK_BYTES;for(int i=0;i<chapters.size();i++){String title="";if(budget>0)try{byte[] bytes=readBytes(chapters.get(i),(int)Math.min(MAX_HEAD,budget),false);budget-=bytes.length;String html=decoded(bytes).replaceAll("(?is)<(?:script|style)\\b[^>]*>.*?</(?:script|style)\\s*>","").replaceAll("(?s)<!--.*?-->","");title=matchTitle(html,H1);if(title.isEmpty())title=matchTitle(html,H2);if(title.isEmpty())title=matchTitle(html,H3);if(title.isEmpty())title=matchTitle(html,TITLE);}catch(Exception ignored){}
    out.add(new Entry(i,title.isEmpty()?"第 "+(i+1)+" 章":title,"",0));}
   return out;
  }

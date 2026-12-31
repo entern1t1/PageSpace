@@ -3,8 +3,26 @@
 页间是一款为 Sony Xperia XZ1 等老款安卓手机及小屏手机制作的轻量阅读器，重点适配 XZ1 的屏幕尺寸和性能。保留舒适的横向翻页、清爽排版和私人的 WebDAV 云端书库，不提供书城或推荐内容。
 
 - Android 8.0 及以上
-- [下载 0.12.12 APK](https://github.com/entern1t1/PageSpace/releases/tag/v0.12.12)
+- [下载 0.12.13 APK](https://github.com/entern1t1/PageSpace/releases/tag/v0.12.13)
 - EPUB / PDF，支持本地和 WebDAV
+
+## 阅读进度胶囊与沉浸四角（0.12.13）
+
+- 底部集中目录、进度、上一页/下一页、摘录与字号排版；点击进度输入跳转，横向拖动松手定位；顶部仅有书名和返回。
+- 四角默认显示真实章节、电量、整书进度和页码；Aa → 阅读页信息（四角）分别自定义或隐藏。沉浸阅读隐藏系统状态栏，纯色 EPUB 的信息带和系统栏与原书底色匹配。
+- EPUB 整书比例为章节和本章分页估算值（带「约」），本章页数不是整书页数；PDF 显示真实整书页码。
+
+| 白纸沉浸 | 深色沉浸 | 复古纸沉浸 |
+| --- | --- | --- |
+| <img src="docs/v1213-immersive.png" width="220" alt="白纸四角阅读信息" /> | <img src="docs/v1213-dark.png" width="220" alt="深色背景四角阅读信息" /> | <img src="docs/v1213-sepia.png" width="220" alt="复古纸背景四角阅读信息" /> |
+
+| 进度胶囊 | 小屏大字体 |
+| --- | --- |
+| <img src="docs/v1213-progress-seek.png" width="220" alt="拖动进度跳至当前章节" /> | <img src="docs/v1213-small-controls.png" width="220" alt="320dp 小屏 125% 字体" /> |
+
+截图为 Android 11 模拟器合成 EPUB；实体 XZ1 仍需日常使用反馈。
+
+
 
 ## 注释小窗（0.12.12）
 
